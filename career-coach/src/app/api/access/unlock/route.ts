@@ -8,6 +8,7 @@ import {
   UNLOCK_PRICE_INR,
 } from "@/lib/access";
 import { userRepo } from "@/lib/db";
+import { enforceRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const schema = z.object({
   method: z.enum(["invite", "manual_upi"]),
@@ -35,10 +36,16 @@ function matchesInviteCode(candidate: string, codes: string[]) {
 }
 
 export async function POST(req: Request) {
-  const user = await getSessionUser();
-  if (!user) return NextResponse.json({ error: "Login required" }, { status: 401 });
-
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: "Login required" }, { status: 401 });
+
+    const limited = await enforceRateLimit([
+      { name: "unlock:user", id: user.id, limit: 5, windowSec: 15 * 60 },
+      { name: "unlock:ip", id: getClientIp(req), limit: 20, windowSec: 60 * 60 },
+    ]);
+    if (limited) return limited;
+
     const body = schema.parse(await req.json());
 
     if (body.method === "invite") {

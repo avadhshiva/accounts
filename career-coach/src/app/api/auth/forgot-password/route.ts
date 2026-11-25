@@ -4,6 +4,12 @@ import { z } from "zod";
 import { userRepo, passwordResetRepo } from "@/lib/db";
 import { APP_NAME } from "@/lib/brand";
 import { appBaseUrl, sendEmail } from "@/lib/email";
+import { checkRateLimit, enforceRateLimit, getClientIp } from "@/lib/rateLimit";
+
+const GENERIC_OK = {
+  ok: true,
+  message: "If that email is registered, a reset link has been sent.",
+};
 
 const schema = z.object({
   email: z.string().email(),
@@ -12,9 +18,21 @@ const schema = z.object({
 const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 export async function POST(req: Request) {
+  const ipLimited = await enforceRateLimit([
+    { name: "forgot-password:ip", id: getClientIp(req), limit: 15, windowSec: 60 * 60 },
+  ]);
+  if (ipLimited) return ipLimited;
+
   try {
     const body = schema.parse(await req.json());
     const email = body.email.toLowerCase().trim();
+
+    // Per-email cap stops reset-email bombing. It answers with the normal generic success so
+    // the response never reveals whether an address is registered.
+    const emailLimit = await checkRateLimit([
+      { name: "forgot-password:email", id: email, limit: 3, windowSec: 60 * 60 },
+    ]);
+    if (emailLimit.limited) return NextResponse.json(GENERIC_OK);
 
     const user = await userRepo.findByEmail(email);
     let tokenRow = null;

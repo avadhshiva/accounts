@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { feedbackRepo } from "@/lib/db";
+import { enforceRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const schema = z.object({
   name: z.string().min(2).max(80),
@@ -15,8 +16,15 @@ const schema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const body = schema.parse(await req.json());
     const user = await getSessionUser();
+
+    const limited = await enforceRateLimit([
+      { name: "feedback:who", id: user?.id ?? `ip:${getClientIp(req)}`, limit: 5, windowSec: 60 * 60 },
+      { name: "feedback:ip", id: getClientIp(req), limit: 30, windowSec: 60 * 60 },
+    ]);
+    if (limited) return limited;
+
+    const body = schema.parse(await req.json());
 
     const entry = await feedbackRepo.create({
       id: randomUUID(),

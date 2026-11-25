@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hashPassword } from "@/lib/auth";
 import { userRepo, passwordResetRepo } from "@/lib/db";
 import { passwordSchema } from "@/lib/password";
+import { enforceRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const schema = z.object({
   token: z.string().min(1),
@@ -10,6 +11,11 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
+  const limited = await enforceRateLimit([
+    { name: "reset-password:ip", id: getClientIp(req), limit: 10, windowSec: 60 * 60 },
+  ]);
+  if (limited) return limited;
+
   try {
     const body = schema.parse(await req.json());
     const now = new Date();

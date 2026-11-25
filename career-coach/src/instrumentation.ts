@@ -10,4 +10,8 @@ export async function register() {
 
   const { getAuthSecret } = await import("./lib/authSecret");
   getAuthSecret();
+
+  // Fail fast at boot (instead of 500s on every request) if no production database is configured.
+  const { getStorageBackend } = await import("./lib/db/client");
+  getStorageBackend();
 }
