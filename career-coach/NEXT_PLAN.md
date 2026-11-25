@@ -3,9 +3,12 @@
 ## Phase 1 — Now (this week): feedback, not revenue
 **Goal:** 4–10 students use the product and tell you what to fix.
 
-1. Deploy (Railway/Render) — see `DEPLOY.md`
-2. Give each student an **invite code** (skip real ₹500)
-3. They get: signup → **30-min trial banner** → unlock via invite → full practice
+1. Deploy (Render + Supabase) — see `DEPLOY.md`
+2. Build a user-facing **invite-code redemption** form first. Today there is none: `/unlock` only starts
+   the trial timer, and `POST /api/access/unlock` is backend-only. Until it exists, don't hand out
+   codes or promise activation (skip real ₹500)
+3. They get: signup → **time-limited trial** (length set by `TRIAL_MINUTES`) → full practice; invite
+   unlock joins this flow once the redemption UI exists
 4. Ask 5 questions: resume useful? mocks realistic? roadmap clear? pay ₹500? missing what?
 5. Single-device login is already on (new login signs out old session)
 

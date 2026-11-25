@@ -10,14 +10,20 @@ Pathly stores production data in **PostgreSQL** (Supabase recommended). The lega
 | **Local with Postgres** | `DATABASE_URL=postgresql://...` |
 | **Local JSON dev** | `STORAGE_BACKEND=json` (omit `DATABASE_URL`) |
 
-Production **must not** run without `DATABASE_URL`.
+Production **must not** run without `DATABASE_URL`. The server refuses to start in production
+with `STORAGE_BACKEND=json` or without `DATABASE_URL` (`next build` is exempt so CI can build
+without a database).
+
+> **Deploy order:** API rate limiting stores counters in the `rate_limits` table. Before deploying a release that uses PostgreSQL-backed rate limiting, apply the `rate_limits` SQL through the Supabase SQL Editor (exact SQL and verification query in [`DEPLOY.md`](../DEPLOY.md)).
+> Do not run `npm run db:migrate` from a local environment configured with production credentials. If the table is missing, rate limiting fails open and requests are allowed; verify the table exists before relying on this protection.
 
 ## Setup (Supabase)
 
 1. Create a project at [supabase.com](https://supabase.com)
 2. Copy **Database → Connection string → URI** (use pooler if offered)
-3. Set `DATABASE_URL` in Render (Environment) and locally in `.env.local`
-4. Run schema migration:
+3. Set `DATABASE_URL` in Render (Environment) and, for local development only, in `.env.local`
+4. Apply the schema. On Render this happens automatically on every start (see below). For a local
+   development database only (never a production URL):
 
 ```bash
 cd career-coach
@@ -42,18 +48,23 @@ This **upserts** records — it does not delete the JSON file or overwrite unrel
 1. Add environment variable in Render dashboard:
    - `DATABASE_URL` = your Supabase connection string (mark as secret)
 2. Keep existing vars: `AUTH_SECRET`, `PILOT_MODE`, `TRIAL_MINUTES`, Brevo keys, etc.
-3. After first deploy with `DATABASE_URL`, run migrations once:
-
-```bash
-# From your machine with DATABASE_URL set, or use Render shell:
-npm run db:migrate
-```
-
-Optional release command on Render:
+3. `render.yaml` sets the start command to:
 
 ```
 npm run db:migrate && npm start
 ```
+
+   The schema uses only `CREATE ... IF NOT EXISTS`, so it is idempotent and never alters or deletes
+   existing data. The free plan has no pre-deploy command or shell, which is why migration runs in
+   the start command. Consequences:
+   - The migration runs **before the application starts**, on **every** start.
+   - If it fails, the **application does not start**. Database connections time out after 10 seconds.
+   - During a deploy, a failed start fails that deploy; Render may keep the previous deployment
+     serving traffic until the new one is healthy (not a guarantee).
+   - A **cold start after the free plan sleeps also runs the migration**. If Supabase is unavailable
+     then, the service may stay unavailable until the database recovers.
+4. Apply the `rate_limits` SQL manually in Supabase before the first deploy of the rate-limit release
+   (see [`DEPLOY.md`](../DEPLOY.md)).
 
 ## Schema
 
@@ -66,6 +77,7 @@ SQL lives in `src/lib/db/schema.sql`. Tables:
 - `password_reset_tokens` — reset flow
 - `user_progress` — learn lesson completions (`learn_completed` JSONB slug array)
 - `aptitude_attempts` — foundation for future aptitude sync (unused by UI)
+- `rate_limits` — hashed fixed-window counters for API rate limiting
 
 ## Learn progress API
 
