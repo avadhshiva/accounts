@@ -69,6 +69,45 @@ describe("instrumentation register()", () => {
     const { register } = await import("@/instrumentation");
     await expect(register()).resolves.toBeUndefined();
   });
+
+  describe("TRIAL_MINUTES validation at boot", () => {
+    // access.ts evaluates TRIAL_MINUTES on import, so every case needs a fresh module graph.
+    async function bootWith(trialMinutes: string | undefined) {
+      vi.resetModules();
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("AUTH_SECRET", STRONG);
+      vi.stubEnv("DATABASE_URL", "postgresql://u:p@h:5432/d");
+      delete process.env.NEXT_PHASE;
+      vi.stubEnv("TRIAL_MINUTES", trialMinutes as string);
+      if (trialMinutes === undefined) delete process.env.TRIAL_MINUTES;
+      const { register } = await import("@/instrumentation");
+      return register();
+    }
+
+    afterEach(() => vi.resetModules());
+
+    it("rejects boot in production when TRIAL_MINUTES is invalid", async () => {
+      await expect(bootWith("abc")).rejects.toThrow(/TRIAL_MINUTES/);
+    });
+
+    it("rejects boot in production for zero and negative values", async () => {
+      await expect(bootWith("0")).rejects.toThrow(/TRIAL_MINUTES/);
+      await expect(bootWith("-5")).rejects.toThrow(/TRIAL_MINUTES/);
+    });
+
+    it("boots in production with the configured 10080 minutes", async () => {
+      await expect(bootWith("10080")).resolves.toBeUndefined();
+      const { TRIAL_MINUTES } = await import("@/lib/access");
+      expect(TRIAL_MINUTES).toBe(10080);
+    });
+
+    it("boots in production with TRIAL_MINUTES unset and keeps the 7-day pilot default", async () => {
+      await expect(bootWith(undefined)).resolves.toBeUndefined();
+      const { TRIAL_MINUTES } = await import("@/lib/access");
+      expect(TRIAL_MINUTES).toBe(10080);
+    });
+  });
 });
 
 describe("/api/test/pro removal", () => {

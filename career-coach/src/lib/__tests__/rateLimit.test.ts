@@ -6,7 +6,16 @@ vi.mock("@/lib/db/rateLimits", async (orig) => {
   return { ...actual, rateLimitStorePg: { hit: (...a: unknown[]) => pg.hit(...a) } };
 });
 
-import { checkRateLimit, enforceRateLimit, getClientIp, tooManyRequests } from "@/lib/rateLimit";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  checkRateLimit,
+  enforceRateLimit,
+  getClientIp,
+  RATE_LIMIT_KEY_MAX_LENGTH,
+  RATE_RULE_NAME_MAX_LENGTH,
+  tooManyRequests,
+} from "@/lib/rateLimit";
 
 const rule = (over: Partial<Parameters<typeof checkRateLimit>[0][number]> = {}) => ({
   name: "t:rule",
@@ -83,6 +92,60 @@ describe("store selection and failure handling", () => {
     expect((await checkRateLimit([rule()])).limited).toBe(false);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("rule name validation", () => {
+  beforeEach(() => vi.stubEnv("DATABASE_URL", "postgresql://user:pw@localhost:5432/db"));
+
+  it("derives the maximum name length (67) from the key column and digest suffix", () => {
+    expect(RATE_LIMIT_KEY_MAX_LENGTH).toBe(100);
+    expect(RATE_RULE_NAME_MAX_LENGTH).toBe(67);
+  });
+
+  it("accepts a name of the maximum length and the resulting key fits the column", async () => {
+    pg.hit.mockResolvedValue({ count: 1, retryAfterSec: 1 });
+    const name = "a".repeat(RATE_RULE_NAME_MAX_LENGTH);
+    expect((await checkRateLimit([rule({ name })])).limited).toBe(false);
+    expect((pg.hit.mock.calls[0][0] as string).length).toBe(RATE_LIMIT_KEY_MAX_LENGTH);
+  });
+
+  it("rejects the first invalid length before touching the store", async () => {
+    const name = "a".repeat(RATE_RULE_NAME_MAX_LENGTH + 1);
+    await expect(checkRateLimit([rule({ name })])).rejects.toThrow(/maximum is 67/);
+    expect(pg.hit).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty name, and validates every rule before counting any", async () => {
+    await expect(checkRateLimit([rule({ name: "" })])).rejects.toThrow(/non-empty/);
+    await expect(
+      checkRateLimit([rule(), rule({ name: "x".repeat(68) })]),
+    ).rejects.toThrow();
+    expect(pg.hit).not.toHaveBeenCalled();
+  });
+
+  it("keeps schema.sql's key column in sync with the constant", () => {
+    const schema = readFileSync(path.join(process.cwd(), "src/lib/db/schema.sql"), "utf8");
+    const m = schema.match(/CREATE TABLE IF NOT EXISTS rate_limits\s*\(\s*key\s+VARCHAR\((\d+)\)/i);
+    expect(Number(m?.[1])).toBe(RATE_LIMIT_KEY_MAX_LENGTH);
+  });
+
+  it("every rule name used under src/app/api is within the limit", () => {
+    const root = path.join(process.cwd(), "src/app/api");
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (p.endsWith(".ts")) files.push(p);
+      }
+    };
+    walk(root);
+    const names = files.flatMap((f) =>
+      [...readFileSync(f, "utf8").matchAll(/\bname:\s*["'`]([^"'`]+)["'`]/g)].map((x) => x[1]),
+    );
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(n.length).toBeLessThanOrEqual(RATE_RULE_NAME_MAX_LENGTH);
   });
 });
 

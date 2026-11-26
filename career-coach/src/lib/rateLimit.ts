@@ -22,6 +22,27 @@ function store(): RateLimitStore {
   return process.env.DATABASE_URL ? rateLimitStorePg : rateLimitStoreMemory;
 }
 
+/** rate_limits.key is VARCHAR(100) (schema.sql). */
+export const RATE_LIMIT_KEY_MAX_LENGTH = 100;
+/** Storage key is `${name}:${32 hex chars}`, so the name may use the remaining characters. */
+export const RATE_RULE_NAME_MAX_LENGTH = RATE_LIMIT_KEY_MAX_LENGTH - 1 - 32;
+
+/**
+ * Programmer-error guard: a rule name that would not fit the key column makes every insert fail,
+ * and the fail-open store handling would then silently disable that limit. Throw instead, before
+ * any store is touched.
+ */
+function assertValidRule(rule: RateRule) {
+  if (typeof rule.name !== "string" || rule.name.length === 0) {
+    throw new Error("[rate-limit] rule name must be a non-empty string");
+  }
+  if (rule.name.length > RATE_RULE_NAME_MAX_LENGTH) {
+    throw new Error(
+      `[rate-limit] rule name "${rule.name}" is ${rule.name.length} characters; the maximum is ${RATE_RULE_NAME_MAX_LENGTH}`,
+    );
+  }
+}
+
 function storageKey(rule: RateRule) {
   const digest = createHash("sha256").update(rule.id.toLowerCase()).digest("hex").slice(0, 32);
   return `${rule.name}:${digest}`;
@@ -52,6 +73,7 @@ export function getClientIp(req: Request): string {
  * the error is logged, so a rate-limit outage can never lock everyone out of login.
  */
 export async function checkRateLimit(rules: RateRule[]): Promise<RateLimitResult> {
+  for (const rule of rules) assertValidRule(rule);
   let limited = false;
   let retryAfterSec = 0;
   for (const rule of rules) {

@@ -14,4 +14,7 @@ export async function register() {
   // Fail fast at boot (instead of 500s on every request) if no production database is configured.
   const { getStorageBackend } = await import("./lib/db/client");
   getStorageBackend();
+
+  // Importing access validates TRIAL_MINUTES (throws in production if it is set but invalid).
+  await import("./lib/access");
 }
