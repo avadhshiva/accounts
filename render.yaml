@@ -1,8 +1,20 @@
-# Render blueprint — deploy from repo root (monorepo)
-# Dashboard: New → Blueprint → branch cursor/pathly-product-revamp-8c82
+# Render blueprint for LaunchRole — the ONLY supported deployment target.
+# Production branch: main (GitHub: avadhshiva/accounts). The branch is selected in the Render
+# dashboard (Settings → Build & Deploy → Branch), not in this file — verify it says `main`.
+# Monorepo: the app lives in ./career-coach (rootDir below).
 #
-# REQUIRED: Set DATABASE_URL in Render dashboard (Supabase PostgreSQL connection string).
-# Run `npm run db:migrate` once after first deploy (see career-coach/docs/PERSISTENCE.md).
+# Database: external PostgreSQL (Supabase). DATABASE_URL is supplied in the Render dashboard.
+# Migrations: startCommand runs `npm run db:migrate` before the server starts, on EVERY start.
+# The schema is additive and idempotent (CREATE ... IF NOT EXISTS only), so repeat runs are no-ops.
+# - If the migration fails, the command exits non-zero and the server does not start.
+# - During a deploy, a failed start fails that deploy; Render may keep the previous deploy serving
+#   traffic until the new one is healthy (this depends on Render's zero-downtime deploy behaviour).
+# - A cold start after the free plan sleeps also runs the migration. If Supabase is unreachable at
+#   that moment (database connections time out after 10s), the service may remain unavailable until
+#   Supabase recovers.
+#
+# `sync: false` variables are supplied (and kept) in the Render dashboard. A Blueprint sync never
+# overwrites an existing dashboard value. Never commit real values. See career-coach/DEPLOY.md.
 
 services:
   - type: web
@@ -11,7 +23,7 @@ services:
     rootDir: career-coach
     plan: free
     buildCommand: npm install && npm run build
-    startCommand: npm start
+    startCommand: npm run db:migrate && npm start
     healthCheckPath: /
     envVars:
       - key: NODE_VERSION
@@ -22,13 +34,34 @@ services:
         value: "true"
       - key: TRIAL_MINUTES
         value: "10080"
-      # INVITE_CODES — set in Render dashboard (comma-separated, strong random). Do not commit.
-      - key: INVITE_CODES
-        sync: false
       - key: ALLOW_MANUAL_UNLOCK
-        value: "false"
-      - key: ALLOW_TEST_PRO
         value: "false"
       - key: NEXT_PUBLIC_APP_NAME
         value: LaunchRole
-      # DATABASE_URL — set manually in Render dashboard (Supabase URI). Do not commit.
+      # Reverse proxies in front of the app (Render = 1). Used for rate-limit client-IP detection.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+
+      # --- Supplied in the Render dashboard (sync: false) ---
+      # Supabase PostgreSQL connection string (secret). Required: production refuses to start without it.
+      - key: DATABASE_URL
+        sync: false
+      # Comma-separated private random invite codes (secret). Empty/unset disables invite redemption.
+      - key: INVITE_CODES
+        sync: false
+      # AI providers (secrets). At least one is required for resume/interview scoring.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      # Password-reset email via Brevo (verify the sender in Brevo first).
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      # Public site URL, e.g. https://<service>.onrender.com. Used in password-reset links and
+      # embedded at BUILD time (NEXT_PUBLIC_*): set it before the build runs.
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false

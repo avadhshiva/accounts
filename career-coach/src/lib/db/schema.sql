@@ -98,3 +98,12 @@ CREATE TABLE IF NOT EXISTS aptitude_attempts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_aptitude_user_id ON aptitude_attempts (user_id);
+
+-- Shared fixed-window counters for API rate limiting (keys are hashed; no raw emails/IPs).
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key VARCHAR(100) PRIMARY KEY,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits (window_start);

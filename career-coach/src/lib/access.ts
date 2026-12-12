@@ -3,10 +3,40 @@ import type { AccessStatus, User } from "./types";
 /** Pilot = feedback cohort, no payment UI. Default on. */
 export const PILOT_MODE = (process.env.PILOT_MODE || "true").toLowerCase() !== "false";
 
+/**
+ * Deliberate, conservative sanity bound (10 years) on a configured trial length. It is a policy
+ * choice, not a technical Date limitation (JS Dates reach far beyond this); it exists so an
+ * accidental huge value is rejected instead of producing an effectively endless trial.
+ */
+export const TRIAL_MINUTES_MAX = 60 * 24 * 365 * 10;
+
+/**
+ * Trial length in minutes. Unset/blank uses the default (7 days in pilot mode, else 30).
+ * A set value must be a plain positive integer (digits only, <= TRIAL_MINUTES_MAX). An invalid
+ * value throws in production at runtime (never silently accepted); elsewhere, and during
+ * `next build`, it logs a warning and uses the default.
+ */
+export function resolveTrialMinutes(
+  env: Record<string, string | undefined> = process.env,
+  pilotMode: boolean = PILOT_MODE,
+): number {
+  const fallback = pilotMode ? 60 * 24 * 7 : 30;
+  const raw = env.TRIAL_MINUTES?.trim();
+  if (!raw) return fallback;
+
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (Number.isSafeInteger(value) && value > 0 && value <= TRIAL_MINUTES_MAX) return value;
+
+  const message = `TRIAL_MINUTES must be a positive whole number of minutes (1-${TRIAL_MINUTES_MAX}); got "${raw}".`;
+  if (env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") {
+    throw new Error(message);
+  }
+  console.warn(`[access] ${message} Using the default of ${fallback}.`);
+  return fallback;
+}
+
 /** Default 7 days for pilot; override with TRIAL_MINUTES */
-export const TRIAL_MINUTES = Number(
-  process.env.TRIAL_MINUTES || (PILOT_MODE ? 60 * 24 * 7 : 30),
-);
+export const TRIAL_MINUTES = resolveTrialMinutes();
 export const UNLOCK_PRICE_INR = Number(process.env.UNLOCK_PRICE_INR || 500);
 
 export type AccessSnapshot = {

@@ -9,6 +9,8 @@ import {
 } from "@/lib/assessmentQuota";
 import { interviewRepo } from "@/lib/db";
 import { formatNavUsagePill } from "@/lib/display";
+import { runLogout } from "@/lib/logout";
+import { LogoutForm, type LogoutFormState } from "./LogoutForm";
 
 const links = [
   { href: "/dashboard", label: "Dashboard" },
@@ -18,10 +20,14 @@ const links = [
   { href: "/practice", label: "Aptitude" },
 ];
 
-async function logoutAction() {
+// useActionState always passes the previous state first; the signature must keep it even though it is unused
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+async function logoutAction(_prev: LogoutFormState): Promise<LogoutFormState> {
   "use server";
-  await destroySession();
-  redirect("/");
+  const result = await runLogout(destroySession);
+  // redirect() throws by design, so it stays outside any try/catch and runs only after a revoked session
+  if (result.ok) redirect("/");
+  return { error: result.ok ? null : result.message };
 }
 
 export async function AppShell({
@@ -75,11 +81,7 @@ export async function AppShell({
             <Link href="/feedback" className="btn btn-ghost px-3 py-1.5 text-xs">
               Feedback
             </Link>
-            <form action={logoutAction}>
-              <button className="btn btn-ghost px-3 py-1.5 text-xs" type="submit">
-                Log out
-              </button>
-            </form>
+            <LogoutForm action={logoutAction} />
           </div>
         </div>
         <div className="flex gap-3 overflow-x-auto px-5 pb-3 md:hidden">

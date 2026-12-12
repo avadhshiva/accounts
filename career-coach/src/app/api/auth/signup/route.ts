@@ -10,6 +10,7 @@ import {
 import { getAccessSnapshot } from "@/lib/access";
 import { userRepo } from "@/lib/db";
 import { passwordSchema } from "@/lib/password";
+import { enforceRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const schema = z.object({
   name: z.string().min(2).max(80),
@@ -20,6 +21,12 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
+  // Generous per-IP cap: students on one campus network share an address.
+  const limited = await enforceRateLimit([
+    { name: "signup:ip", id: getClientIp(req), limit: 20, windowSec: 60 * 60 },
+  ]);
+  if (limited) return limited;
+
   try {
     const body = schema.parse(await req.json());
     const email = body.email.toLowerCase().trim();

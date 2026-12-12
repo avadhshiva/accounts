@@ -49,6 +49,11 @@ export default function FeedbackPage() {
     });
     setLoading(false);
     if (!res.ok) {
+      if (res.status === 429) {
+        const data = await res.json().catch(() => null);
+        setError(data?.error || "Too many submissions. Please try again later.");
+        return;
+      }
       setError("Could not submit. Please try again.");
       return;
     }

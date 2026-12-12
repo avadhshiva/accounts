@@ -36,11 +36,22 @@ export async function writeDb(db: DbShape): Promise<void> {
   await fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), "utf8");
 }
 
+let updateQueue: Promise<void> = Promise.resolve();
+
 export async function updateDb<T>(
   mutator: (db: DbShape) => T | Promise<T>,
 ): Promise<T> {
-  const db = await readDb();
-  const result = await mutator(db);
-  await writeDb(db);
-  return result;
+  const operation = updateQueue.then(async () => {
+    const db = await readDb();
+    const result = await mutator(db);
+    await writeDb(db);
+    return result;
+  });
+
+  updateQueue = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  return operation;
 }

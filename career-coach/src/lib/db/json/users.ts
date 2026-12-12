@@ -38,6 +38,22 @@ export const userRepoJson = {
     });
   },
 
+  async revokeSessionVersion(
+    id: string,
+    expectedVersion: number,
+  ): Promise<User | null> {
+    return updateDb((db) => {
+      const u = db.users.find((x) => x.id === id);
+      if (!u) return null;
+
+      ensureUserDefaults(u);
+      if (u.sessionVersion !== expectedVersion) return null;
+
+      u.sessionVersion += 1;
+      return u;
+    });
+  },
+
   async updatePassword(id: string, passwordHash: string): Promise<User | null> {
     return updateDb((db) => {
       const u = db.users.find((x) => x.id === id);

@@ -1,22 +1,29 @@
 #!/usr/bin/env npx tsx
 /**
  * Apply PostgreSQL schema from src/lib/db/schema.sql
- * Usage: DATABASE_URL=postgresql://... npm run db:migrate
+ * Usage: npm run db:migrate
  */
-import "dotenv/config";
-import { runMigrations, closePool } from "../src/lib/db";
+import { config } from "dotenv";
+import { closePool } from "../src/lib/db/client";
+import { runMigrations } from "../src/lib/db/migrate";
+
+// Load the local database configuration explicitly.
+config({ path: ".env.local" });
 
 async function main() {
   if (!process.env.DATABASE_URL) {
-    console.error("DATABASE_URL is required for db:migrate");
-    process.exit(1);
+    throw new Error("DATABASE_URL is required for db:migrate. Check .env.local.");
   }
-  await runMigrations();
-  console.log("Database schema applied successfully.");
-  await closePool();
+
+  try {
+    await runMigrations();
+    console.log("Database schema applied successfully.");
+  } finally {
+    await closePool();
+  }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
+main().catch((error) => {
+  console.error("Database migration failed:", error);
+  process.exitCode = 1;
 });
