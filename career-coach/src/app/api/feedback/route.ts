@@ -1,7 +1,10 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { getSessionUser } from "@/lib/auth";
+import {
+  getSessionUserStrict,
+  SessionUnavailableError,
+} from "@/lib/auth";
 import { feedbackRepo } from "@/lib/db";
 import { enforceRateLimit, getClientIp } from "@/lib/rateLimit";
 
@@ -15,17 +18,60 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
+  let user;
+
   try {
-    const user = await getSessionUser();
+    user = await getSessionUserStrict();
+  } catch (error) {
+    if (error instanceof SessionUnavailableError) {
+      return NextResponse.json(
+        { error: "Service temporarily unavailable" },
+        { status: 503 },
+      );
+    }
 
+    return NextResponse.json(
+      { error: "Could not save feedback" },
+      { status: 500 },
+    );
+  }
+
+  try {
     const limited = await enforceRateLimit([
-      { name: "feedback:who", id: user?.id ?? `ip:${getClientIp(req)}`, limit: 5, windowSec: 60 * 60 },
-      { name: "feedback:ip", id: getClientIp(req), limit: 30, windowSec: 60 * 60 },
+      {
+        name: "feedback:who",
+        id: user?.id ?? `ip:${getClientIp(req)}`,
+        limit: 5,
+        windowSec: 60 * 60,
+      },
+      {
+        name: "feedback:ip",
+        id: getClientIp(req),
+        limit: 30,
+        windowSec: 60 * 60,
+      },
     ]);
+
     if (limited) return limited;
+  } catch {
+    return NextResponse.json(
+      { error: "Service temporarily unavailable" },
+      { status: 503 },
+    );
+  }
 
-    const body = schema.parse(await req.json());
+  let body;
 
+  try {
+    body = schema.parse(await req.json());
+  } catch {
+    return NextResponse.json(
+      { error: "Could not save feedback" },
+      { status: 400 },
+    );
+  }
+
+  try {
     const entry = await feedbackRepo.create({
       id: randomUUID(),
       createdAt: new Date().toISOString(),
@@ -40,6 +86,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, id: entry.id });
   } catch {
-    return NextResponse.json({ error: "Could not save feedback" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Service temporarily unavailable" },
+      { status: 503 },
+    );
   }
 }

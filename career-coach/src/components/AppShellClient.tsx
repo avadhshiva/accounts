@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { formatRemaining } from "@/lib/access";
 import { APP_NAME } from "@/lib/brand";
 import { formatNavUsagePill } from "@/lib/display";
+import { requestLogout } from "@/lib/logout";
 import type { User } from "@/lib/types";
 
 const links = [
@@ -38,6 +39,8 @@ export function AppShellClient({
   const [user, setUser] = useState<User | null>(null);
   const [usagePill, setUsagePill] = useState("");
   const [access, setAccess] = useState<AccessInfo | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -136,8 +139,17 @@ export function AppShellClient({
             </Link>
             <button
               className="btn btn-ghost px-3 py-1.5 text-xs"
+              disabled={signingOut}
               onClick={async () => {
-                await fetch("/api/auth/logout", { method: "POST" });
+                setSigningOut(true);
+                setLogoutError(null);
+                const result = await requestLogout();
+                if (!result.ok) {
+                  // session not revoked (cookie kept): stay here and let the user retry
+                  setLogoutError(result.message);
+                  setSigningOut(false);
+                  return;
+                }
                 router.push("/");
                 router.refresh();
               }}
@@ -146,6 +158,11 @@ export function AppShellClient({
             </button>
           </div>
         </div>
+        {logoutError ? (
+          <p role="alert" className="mx-auto max-w-6xl px-5 pb-3 text-right text-xs text-[var(--ink-soft)]">
+            {logoutError}
+          </p>
+        ) : null}
         <div className="flex gap-3 overflow-x-auto px-5 pb-3 md:hidden">
           {links.map((l) => (
             <Link
