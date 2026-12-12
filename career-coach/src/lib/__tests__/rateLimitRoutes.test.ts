@@ -30,6 +30,7 @@ vi.mock("@/lib/db", () => ({
     findByEmail: (...a: unknown[]) => h.findByEmail(...a),
     emailExists: (...a: unknown[]) => h.emailExists(...a),
     create: (...a: unknown[]) => h.create(...a),
+    revokeSessionVersion: async () => null,
     bumpSessionVersion: async () => ({
       id: "u1",
       sessionVersion: 2,

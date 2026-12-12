@@ -528,7 +528,7 @@ describe("server-side logout revocation (logout route)", () => {
   /** Logout with no valid session: 200, cookie deleted, no version bump, repo bump never called. */
   async function expectLogoutWithoutRevocation(user: User) {
     const before = await storedVersion(user);
-    const bump = vi.spyOn(userRepo, "bumpSessionVersion");
+    const bump = vi.spyOn(userRepo, "revokeSessionVersion");
     try {
       jar.delete.mockClear();
       const res = await logoutPOST();
@@ -617,7 +617,7 @@ describe("server-side logout revocation (logout route)", () => {
       jar.delete.mockClear();
 
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const bump = vi.spyOn(userRepo, "bumpSessionVersion");
+      const bump = vi.spyOn(userRepo, "revokeSessionVersion");
       findByIdSpy.mockRejectedValueOnce(new Error("connection refused to db-host.internal:5432"));
       try {
         const res = await logoutPOST();
@@ -666,7 +666,7 @@ describe("server-side logout revocation (logout route)", () => {
       jar.delete.mockClear();
 
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const bump = vi.spyOn(userRepo, "bumpSessionVersion");
+      const bump = vi.spyOn(userRepo, "revokeSessionVersion");
       findByIdSpy.mockResolvedValueOnce(frozenUserWithoutVersion(user));
       try {
         const res = await logoutPOST();
@@ -720,7 +720,7 @@ describe("server-side logout revocation (logout route)", () => {
       jar.delete.mockClear();
 
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const bump = vi.spyOn(userRepo, "bumpSessionVersion").mockRejectedValueOnce(
+      const bump = vi.spyOn(userRepo, "revokeSessionVersion").mockRejectedValueOnce(
         new Error("connection refused to db-host.internal:5432"),
       );
       try {
@@ -740,7 +740,7 @@ describe("server-side logout revocation (logout route)", () => {
       expect((await getSessionUser())?.id).toBe(user.id); // original token remains valid
     });
 
-    it("F: bumpSessionVersion returning null is treated as the same failure", async () => {
+    it("F: revokeSessionVersion returning null is treated as the same failure", async () => {
       const user = await makeUser();
       await loginPOST(loginReq(user.email, PASSWORD));
       const token = lastToken();
@@ -748,7 +748,7 @@ describe("server-side logout revocation (logout route)", () => {
       jar.delete.mockClear();
 
       const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const bump = vi.spyOn(userRepo, "bumpSessionVersion").mockResolvedValueOnce(null);
+      const bump = vi.spyOn(userRepo, "revokeSessionVersion").mockResolvedValueOnce(null);
       try {
         const res = await logoutPOST();
         expect(res.status).toBe(503);
@@ -765,6 +765,53 @@ describe("server-side logout revocation (logout route)", () => {
     });
   });
 
+  it("a concurrent login wins over an in-flight logout revocation", async () => {
+    const user = await makeUser();
+    await loginPOST(loginReq(user.email, PASSWORD));
+
+    const oldToken = lastToken();
+    const before = await storedVersion(user);
+    jar.delete.mockClear();
+
+    const actualRevoke = userRepo.revokeSessionVersion.bind(userRepo);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const revoke = vi.spyOn(userRepo, "revokeSessionVersion").mockImplementationOnce(
+      async (id, expectedVersion) => {
+        // Simulate a concurrent successful login after logout read the old version.
+        const concurrentUser = await userRepo.bumpSessionVersion(id);
+        if (!concurrentUser) throw new Error("Concurrent login failed");
+
+        await createSession(concurrentUser.id, concurrentUser.sessionVersion);
+
+        // The old logout version must no longer match.
+        return actualRevoke(id, expectedVersion);
+      },
+    );
+
+    try {
+      const res = await logoutPOST();
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual(SIGN_OUT_FAILED);
+      expect(revoke).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledWith(user.id, before);
+    } finally {
+      revoke.mockRestore();
+      log.mockRestore();
+    }
+
+    const concurrentToken = lastToken();
+
+    expect(jar.delete).not.toHaveBeenCalled();
+    expect(concurrentToken).toBeTruthy();
+    expect(concurrentToken).not.toBe(oldToken);
+    expect(jar.store.get(COOKIE)).toBe(concurrentToken);
+
+    expect(await storedVersion(user)).toBe(before + 1);
+    expect((await getSessionUser())?.id).toBe(user.id);
+    await expectRejectedByStoredUser(oldToken, user, before + 1);
+  });
   it("G: a fresh login after logout creates a new valid session", async () => {
     const user = await makeUser();
     await loginPOST(loginReq(user.email, PASSWORD));

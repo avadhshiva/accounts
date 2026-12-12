@@ -68,11 +68,18 @@ export async function destroySession() {
   if (session.status === "valid") {
     let revoked: User | null;
     try {
-      revoked = await userRepo.bumpSessionVersion(session.user.id);
+      revoked = await userRepo.revokeSessionVersion(
+        session.user.id,
+        session.user.sessionVersion,
+      );
     } catch (cause) {
       throw new SessionRevocationError("Session revocation failed", { cause });
     }
-    if (!revoked) throw new SessionRevocationError("Session revocation failed: user not found");
+    if (!revoked) {
+      throw new SessionRevocationError(
+        "Session revocation failed: session changed or user not found",
+      );
+    }
   }
   const jar = await cookies();
   jar.delete(COOKIE);

@@ -69,6 +69,20 @@ export const userRepoPg = {
     return ensureUserDefaults(rowToUser(res.rows[0] as UserRow));
   },
 
+  async revokeSessionVersion(
+    id: string,
+    expectedVersion: number,
+  ): Promise<User | null> {
+    const res = await query(
+      `UPDATE users SET session_version = session_version + 1, updated_at = NOW()
+       WHERE id = $1 AND session_version = $2
+       RETURNING ${USER_COLUMNS}`,
+      [id, expectedVersion],
+    );
+    if (!res.rows[0]) return null;
+    return ensureUserDefaults(rowToUser(res.rows[0] as UserRow));
+  },
+
   async updatePassword(id: string, passwordHash: string): Promise<User | null> {
     const res = await query(
       `UPDATE users SET password_hash = $2, session_version = session_version + 1, updated_at = NOW()
