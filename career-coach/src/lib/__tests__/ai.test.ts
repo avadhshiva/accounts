@@ -9,10 +9,21 @@ import {
 const resumeJson = {
   score: 81,
   summary: "Good",
-  strengths: ["a", "b", "c"],
-  gaps: ["x", "y", "z"],
-  rewrites: [{ original: "o", improved: "i" }],
-  keywordsToAdd: ["k1"],
+  strengths: ["Relevant skills are documented.", "Project work is mentioned.", "Resume structure is clear."],
+  gaps: ["Add more role-specific evidence.", "Clarify project contributions.", "Include measurable outcomes where verifiable."],
+  rewrites: [
+    {
+      original: "Built a Python project for testing.",
+      improved: "Developed a Python project for testing.",
+    },
+  ],
+  keywordsToAdd: [
+    "Recommended: data structures",
+    "Recommended: REST APIs",
+    "Recommended: unit testing",
+    "Recommended: Git",
+    "Recommended: problem solving",
+  ],
 };
 const interviewJson = {
   overall: 77,
@@ -31,7 +42,7 @@ const openaiOk = (obj: unknown) =>
   new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(obj) } }] }));
 const fail500 = () => new Response("err", { status: 500 });
 
-const input = { resumeText: "x".repeat(200), role: "SDE" };
+const input = { resumeText: "Built a Python project for testing. Used Git and SQL in coursework.", role: "SDE" };
 const finalize = {
   mode: "hr" as const,
   history: [{ role: "user" as const, content: "hi" }],
