@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { formatRemaining } from "@/lib/access";
 import { APP_NAME } from "@/lib/brand";
@@ -41,6 +41,34 @@ export function AppShellClient({
   const [access, setAccess] = useState<AccessInfo | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const refreshUsage = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!response.ok) return;
+
+      const data = await response.json();
+      if (!data.user) return;
+
+      setUser(data.user);
+      setAccess(data.access ?? null);
+      setUsagePill(
+        formatNavUsagePill(
+          data.user,
+          data.access?.remainingLabel,
+          data.mockSessions,
+        ),
+      );
+    } catch {
+      // A failed background refresh must not interrupt resume analysis.
+    }
+  }, []);
+  useEffect(() => {
+    window.addEventListener("launchrole:usage-updated", refreshUsage);
+    return () => {
+      window.removeEventListener("launchrole:usage-updated", refreshUsage);
+    };
+  }, [refreshUsage]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;

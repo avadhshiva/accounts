@@ -51,6 +51,8 @@ export default function ResumeClient({ initialRole }: { initialRole: string }) {
     }
     setAnalysis(data.analysis ?? null);
     setProvider(data.provider ?? "");
+    window.dispatchEvent(new Event("launchrole:usage-updated"));
+
   }
 
   return (
